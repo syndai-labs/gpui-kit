@@ -367,12 +367,12 @@ pub struct PopupMenu {
     icon_size: Option<Length>,
     separator_color: Option<Hsla>,
     separator_thickness: Option<Pixels>,
-    separator_inset: Option<Length>,
-    separator_margin_y: Option<Length>,
-    content_padding: Option<Length>,
-    item_gap: Option<Length>,
-    item_height: Option<Length>,
-    item_padding_x: Option<Length>,
+    separator_inset: Option<DefiniteLength>,
+    separator_margin_y: Option<DefiniteLength>,
+    content_padding: Option<DefiniteLength>,
+    item_gap: Option<DefiniteLength>,
+    item_height: Option<DefiniteLength>,
+    item_padding_x: Option<DefiniteLength>,
     item_radius: Option<AbsoluteLength>,
     line_height: Option<DefiniteLength>,
     scroll_handle: ScrollHandle,
@@ -579,42 +579,42 @@ impl PopupMenu {
 
     /// Set horizontal separator inset. Positive values pull the line in from
     /// the menu edge; negative values let it bleed into the menu padding.
-    pub fn separator_inset(mut self, inset: impl Into<Length>) -> Self {
+    pub fn separator_inset(mut self, inset: impl Into<DefiniteLength>) -> Self {
         self.separator_inset = Some(inset.into());
         self
     }
 
     /// Set the vertical margin around a separator.
     /// Submenus inherit this unless they set one themselves.
-    pub fn separator_margin_y(mut self, margin: impl Into<Length>) -> Self {
+    pub fn separator_margin_y(mut self, margin: impl Into<DefiniteLength>) -> Self {
         self.separator_margin_y = Some(margin.into());
         self
     }
 
     /// Set the padding between the menu edge and its item rows.
     /// Submenus inherit this unless they set one themselves.
-    pub fn content_padding(mut self, padding: impl Into<Length>) -> Self {
+    pub fn content_padding(mut self, padding: impl Into<DefiniteLength>) -> Self {
         self.content_padding = Some(padding.into());
         self
     }
 
     /// Set the vertical gap between item rows.
     /// Submenus inherit this unless they set one themselves.
-    pub fn item_gap(mut self, gap: impl Into<Length>) -> Self {
+    pub fn item_gap(mut self, gap: impl Into<DefiniteLength>) -> Self {
         self.item_gap = Some(gap.into());
         self
     }
 
     /// Set the default height of an item row.
     /// Submenus inherit this unless they set one themselves.
-    pub fn item_height(mut self, height: impl Into<Length>) -> Self {
+    pub fn item_height(mut self, height: impl Into<DefiniteLength>) -> Self {
         self.item_height = Some(height.into());
         self
     }
 
     /// Set the horizontal padding inside an item row.
     /// Submenus inherit this unless they set one themselves.
-    pub fn item_padding_x(mut self, padding: impl Into<Length>) -> Self {
+    pub fn item_padding_x(mut self, padding: impl Into<DefiniteLength>) -> Self {
         self.item_padding_x = Some(padding.into());
         self
     }
