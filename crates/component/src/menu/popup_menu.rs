@@ -373,7 +373,7 @@ pub struct PopupMenu {
     item_gap: Option<Length>,
     item_height: Option<Length>,
     item_padding_x: Option<Length>,
-    item_radius: Option<Pixels>,
+    item_radius: Option<AbsoluteLength>,
     line_height: Option<DefiniteLength>,
     scroll_handle: ScrollHandle,
     // This will update on render
@@ -621,7 +621,7 @@ impl PopupMenu {
 
     /// Set the corner radius of an item row's hover and selection fill.
     /// Submenus inherit this unless they set one themselves.
-    pub fn item_radius(mut self, radius: impl Into<Pixels>) -> Self {
+    pub fn item_radius(mut self, radius: impl Into<AbsoluteLength>) -> Self {
         self.item_radius = Some(radius.into());
         self
     }
@@ -1516,8 +1516,8 @@ impl PopupMenu {
             _ => rems(1.625).into(),
         });
         let radius = self.item_radius.unwrap_or(match self.size {
-            Size::Small => options.radius.half(),
-            _ => options.radius,
+            Size::Small => options.radius.half().into(),
+            _ => options.radius.into(),
         });
 
         let this = MenuItemElement::new(ix)
