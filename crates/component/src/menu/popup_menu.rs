@@ -375,6 +375,8 @@ pub struct PopupMenu {
     item_padding_x: Option<DefiniteLength>,
     item_radius: Option<AbsoluteLength>,
     line_height: Option<DefiniteLength>,
+    radius: Option<AbsoluteLength>,
+    highlight: Option<Hsla>,
     scroll_handle: ScrollHandle,
     // This will update on render
     submenu_anchor: (Anchor, Pixels),
@@ -434,6 +436,8 @@ impl PopupMenu {
             item_padding_x: None,
             item_radius: None,
             line_height: None,
+            radius: None,
+            highlight: None,
             size: Size::default(),
             submenu_anchor: (Anchor::TopLeft, Pixels::ZERO),
             priority: gpui_base::POPUP_PRIORITY,
@@ -628,6 +632,21 @@ impl PopupMenu {
 
     /// Set the menu's default line height. Custom element content can still
     /// override its own line height. Submenus inherit this unless they set one.
+    /// Set the corner radius of the menu's surface. Defaults to the theme radius.
+    /// Submenus inherit this unless they set one themselves.
+    pub fn radius(mut self, radius: impl Into<AbsoluteLength>) -> Self {
+        self.radius = Some(radius.into());
+        self
+    }
+
+    /// Set the fill of the hovered or keyboard-selected item. Defaults to the
+    /// theme accent. Destructive items keep their danger fill.
+    /// Submenus inherit this unless they set one themselves.
+    pub fn highlight(mut self, color: impl Into<Hsla>) -> Self {
+        self.highlight = Some(color.into());
+        self
+    }
+
     pub fn line_height(mut self, line_height: impl Into<DefiniteLength>) -> Self {
         self.line_height = Some(line_height.into());
         self
@@ -1532,6 +1551,7 @@ impl PopupMenu {
             .rounded(radius)
             .items_center()
             .selected(selected)
+            .highlight(self.highlight)
             .on_hover(cx.listener(move |this, hovered, window, cx| {
                 if *hovered {
                     // Pointing elsewhere closes the open submenu; take back
@@ -1573,6 +1593,8 @@ impl PopupMenu {
                 .when_some(self.separator_inset, |this, inset| this.mx(inset))
                 .border_b(self.separator_thickness.unwrap_or(px(2.)))
                 .border_color(self.separator_color.unwrap_or(cx.theme().border))
+                // A rule, not a row: square ends, so the line keeps its full ink edge to edge.
+                .rounded(px(0.))
                 .disabled(true),
             PopupMenuItem::Label(label) => this.disabled(true).cursor_default().child(
                 h_flex()
@@ -1842,6 +1864,8 @@ impl Render for PopupMenu {
                     item_padding_x,
                     item_radius,
                     line_height,
+                    radius,
+                    highlight,
                 ) = (
                     self.border_color,
                     self.text_size,
@@ -1856,6 +1880,8 @@ impl Render for PopupMenu {
                     self.item_padding_x,
                     self.item_radius,
                     self.line_height,
+                    self.radius,
+                    self.highlight,
                 );
                 menu.update(cx, |menu, _| {
                     menu.border_color = menu.border_color.or(border_color);
@@ -1871,6 +1897,8 @@ impl Render for PopupMenu {
                     menu.item_padding_x = menu.item_padding_x.or(item_padding_x);
                     menu.item_radius = menu.item_radius.or(item_radius);
                     menu.line_height = menu.line_height.or(line_height);
+                    menu.radius = menu.radius.or(radius);
+                    menu.highlight = menu.highlight.or(highlight);
                 });
                 if menu.read(cx).parent_menu.is_none() {
                     menu.update(cx, |menu, _| {
@@ -1930,6 +1958,7 @@ impl Render for PopupMenu {
             .on_action(cx.listener(Self::dismiss))
             .on_mouse_down_out(cx.listener(Self::on_mouse_down_out))
             .popover_style(cx)
+            .when_some(self.radius, |this, radius| this.rounded(radius))
             .when_some(self.border_color, |this, color| {
                 this.border_1()
                     .border_color(color)
