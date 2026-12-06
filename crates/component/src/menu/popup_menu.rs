@@ -380,6 +380,10 @@ pub struct PopupMenu {
     scroll_handle: ScrollHandle,
     // This will update on render
     submenu_anchor: (Anchor, Pixels),
+    /// How far an item row sits in from the menu's edge (its content padding and border),
+    /// once a content padding is set: a submenu then meets this menu's edge and its first
+    /// row lines up with the selected one.
+    submenu_edge: Option<Pixels>,
 
     /// Paint priority for this menu layer. The top-level menu starts at 1 and
     /// each nested submenu increments it, so deeper levels are always drawn on
@@ -440,6 +444,7 @@ impl PopupMenu {
             highlight: None,
             size: Size::default(),
             submenu_anchor: (Anchor::TopLeft, Pixels::ZERO),
+            submenu_edge: None,
             priority: gpui_base::POPUP_PRIORITY,
             _subscriptions: vec![],
         }
@@ -630,8 +635,6 @@ impl PopupMenu {
         self
     }
 
-    /// Set the menu's default line height. Custom element content can still
-    /// override its own line height. Submenus inherit this unless they set one.
     /// Set the corner radius of the menu's surface. Defaults to the theme radius.
     /// Submenus inherit this unless they set one themselves.
     pub fn radius(mut self, radius: impl Into<AbsoluteLength>) -> Self {
@@ -647,6 +650,8 @@ impl PopupMenu {
         self
     }
 
+    /// Set the menu's default line height. Custom element content can still
+    /// override its own line height. Submenus inherit this unless they set one.
     pub fn line_height(mut self, line_height: impl Into<DefiniteLength>) -> Self {
         self.line_height = Some(line_height.into());
         self
@@ -1491,12 +1496,36 @@ impl PopupMenu {
         } else {
             bounds.right() + submenu_width > window.viewport_size().width
         };
+        // With a content padding set, a submenu meets this menu's outer edge and its first row
+        // lines up with the selected one. The submenu hangs from the item's content origin:
+        // the border, the content padding and the item's own padding in from the menu's edge;
+        // `bounds` is the menu inside its border.
+        let border = if self.border_color.is_some() {
+            px(1.)
+        } else {
+            Pixels::ZERO
+        };
+        let base = bounds.size.width.into();
+        let edge = self
+            .content_padding
+            .map(|padding| padding.to_pixels(base, rem_size) + border);
+        let item_padding = self
+            .item_padding_x
+            .map_or(rems(0.5).to_pixels(rem_size), |padding| {
+                padding.to_pixels(base, rem_size)
+            });
+        self.submenu_edge = edge;
         let (anchor, left) = if open_left {
-            (Anchor::TopRight, -rems(1.).to_pixels(rem_size))
+            (
+                Anchor::TopRight,
+                edge.map_or(-rems(1.).to_pixels(rem_size), |edge| -(edge + item_padding)),
+            )
         } else {
             (
                 Anchor::TopLeft,
-                bounds.size.width - rems(0.5).to_pixels(rem_size),
+                edge.map_or(bounds.size.width - rems(0.5).to_pixels(rem_size), |edge| {
+                    bounds.size.width + border * 2. - edge - item_padding
+                }),
             )
         };
 
@@ -1780,6 +1809,7 @@ impl PopupMenu {
                 .when(selected, |this| {
                     this.child({
                         let (anchor, left) = self.submenu_anchor;
+                        let edge = self.submenu_edge;
                         let is_bottom_pos =
                             matches!(anchor, Anchor::BottomLeft | Anchor::BottomRight);
                         deferred(
@@ -1791,7 +1821,10 @@ impl PopupMenu {
                                         .test_support()
                                         .occlude()
                                         .when(is_bottom_pos, |this| this.bottom_0())
-                                        .when(!is_bottom_pos, |this| this.top_neg_1())
+                                        .when(!is_bottom_pos, |this| match edge {
+                                            Some(edge) => this.top(-edge),
+                                            None => this.top_neg_1(),
+                                        })
                                         .left(left)
                                         .child(menu.clone()),
                                 )
