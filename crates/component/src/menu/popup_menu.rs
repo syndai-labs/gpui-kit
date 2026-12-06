@@ -7,9 +7,9 @@ use crate::styled::popover_shadow;
 use crate::{ActiveTheme, ElementExt, Icon, IconName, Sizable as _, h_flex, v_flex};
 use crate::{Side, Size, kbd::Kbd};
 use gpui::{
-    Action, Anchor, AnyElement, App, AppContext, Bounds, Context, DismissEvent, Edges, Entity,
-    EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, KeyBinding,
-    Length, ParentElement, Pixels, Rems, Render, Role, ScrollHandle, SharedString,
+    Action, Anchor, AnyElement, App, AppContext, Bounds, Context, DefiniteLength, DismissEvent,
+    Edges, Entity, EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement,
+    KeyBinding, Length, ParentElement, Pixels, Rems, Render, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, WeakEntity, Window, anchored, deferred, div,
     prelude::FluentBuilder, px, rems,
 };
@@ -368,6 +368,13 @@ pub struct PopupMenu {
     separator_color: Option<Hsla>,
     separator_thickness: Option<Pixels>,
     separator_inset: Option<Length>,
+    separator_margin_y: Option<Length>,
+    content_padding: Option<Length>,
+    item_gap: Option<Length>,
+    item_height: Option<Length>,
+    item_padding_x: Option<Length>,
+    item_radius: Option<Pixels>,
+    line_height: Option<DefiniteLength>,
     scroll_handle: ScrollHandle,
     // This will update on render
     submenu_anchor: (Anchor, Pixels),
@@ -420,6 +427,13 @@ impl PopupMenu {
             separator_color: None,
             separator_thickness: None,
             separator_inset: None,
+            separator_margin_y: None,
+            content_padding: None,
+            item_gap: None,
+            item_height: None,
+            item_padding_x: None,
+            item_radius: None,
+            line_height: None,
             size: Size::default(),
             submenu_anchor: (Anchor::TopLeft, Pixels::ZERO),
             priority: gpui_base::POPUP_PRIORITY,
@@ -567,6 +581,55 @@ impl PopupMenu {
     /// the menu edge; negative values let it bleed into the menu padding.
     pub fn separator_inset(mut self, inset: impl Into<Length>) -> Self {
         self.separator_inset = Some(inset.into());
+        self
+    }
+
+    /// Set the vertical margin around a separator.
+    /// Submenus inherit this unless they set one themselves.
+    pub fn separator_margin_y(mut self, margin: impl Into<Length>) -> Self {
+        self.separator_margin_y = Some(margin.into());
+        self
+    }
+
+    /// Set the padding between the menu edge and its item rows.
+    /// Submenus inherit this unless they set one themselves.
+    pub fn content_padding(mut self, padding: impl Into<Length>) -> Self {
+        self.content_padding = Some(padding.into());
+        self
+    }
+
+    /// Set the vertical gap between item rows.
+    /// Submenus inherit this unless they set one themselves.
+    pub fn item_gap(mut self, gap: impl Into<Length>) -> Self {
+        self.item_gap = Some(gap.into());
+        self
+    }
+
+    /// Set the default height of an item row.
+    /// Submenus inherit this unless they set one themselves.
+    pub fn item_height(mut self, height: impl Into<Length>) -> Self {
+        self.item_height = Some(height.into());
+        self
+    }
+
+    /// Set the horizontal padding inside an item row.
+    /// Submenus inherit this unless they set one themselves.
+    pub fn item_padding_x(mut self, padding: impl Into<Length>) -> Self {
+        self.item_padding_x = Some(padding.into());
+        self
+    }
+
+    /// Set the corner radius of an item row's hover and selection fill.
+    /// Submenus inherit this unless they set one themselves.
+    pub fn item_radius(mut self, radius: impl Into<Pixels>) -> Self {
+        self.item_radius = Some(radius.into());
+        self
+    }
+
+    /// Set the menu's default line height. Custom element content can still
+    /// override its own line height. Submenus inherit this unless they set one.
+    pub fn line_height(mut self, line_height: impl Into<DefiniteLength>) -> Self {
+        self.line_height = Some(line_height.into());
         self
     }
 
@@ -1448,17 +1511,24 @@ impl PopupMenu {
 
         let is_submenu = matches!(item, PopupMenuItem::Submenu { .. });
 
-        let (item_height, radius) = match self.size {
-            Size::Small => (rems(1.25), options.radius.half()),
-            _ => (rems(1.625), options.radius),
-        };
+        let item_height = self.item_height.unwrap_or_else(|| match self.size {
+            Size::Small => rems(1.25).into(),
+            _ => rems(1.625).into(),
+        });
+        let radius = self.item_radius.unwrap_or(match self.size {
+            Size::Small => options.radius.half(),
+            _ => options.radius,
+        });
 
         let this = MenuItemElement::new(ix)
             .relative()
             .text_sm()
             .when_some(self.text_size, |this, size| this.text_size(size))
+            .when_some(self.line_height, |this, line_height| {
+                this.line_height(line_height)
+            })
             .py_0()
-            .px(INNER_PADDING)
+            .px(self.item_padding_x.unwrap_or_else(|| INNER_PADDING.into()))
             .rounded(radius)
             .items_center()
             .selected(selected)
@@ -1496,7 +1566,9 @@ impl PopupMenu {
                 .presentational()
                 .h_auto()
                 .p_0()
-                .my_0p5()
+                .my(self
+                    .separator_margin_y
+                    .unwrap_or_else(|| rems(0.125).into()))
                 .mx_neg_1()
                 .when_some(self.separator_inset, |this, inset| this.mx(inset))
                 .border_b(self.separator_thickness.unwrap_or(px(2.)))
@@ -1763,6 +1835,13 @@ impl Render for PopupMenu {
                     separator_color,
                     separator_thickness,
                     separator_inset,
+                    separator_margin_y,
+                    content_padding,
+                    item_gap,
+                    item_height,
+                    item_padding_x,
+                    item_radius,
+                    line_height,
                 ) = (
                     self.border_color,
                     self.text_size,
@@ -1770,6 +1849,13 @@ impl Render for PopupMenu {
                     self.separator_color,
                     self.separator_thickness,
                     self.separator_inset,
+                    self.separator_margin_y,
+                    self.content_padding,
+                    self.item_gap,
+                    self.item_height,
+                    self.item_padding_x,
+                    self.item_radius,
+                    self.line_height,
                 );
                 menu.update(cx, |menu, _| {
                     menu.border_color = menu.border_color.or(border_color);
@@ -1778,6 +1864,13 @@ impl Render for PopupMenu {
                     menu.separator_color = menu.separator_color.or(separator_color);
                     menu.separator_thickness = menu.separator_thickness.or(separator_thickness);
                     menu.separator_inset = menu.separator_inset.or(separator_inset);
+                    menu.separator_margin_y = menu.separator_margin_y.or(separator_margin_y);
+                    menu.content_padding = menu.content_padding.or(content_padding);
+                    menu.item_gap = menu.item_gap.or(item_gap);
+                    menu.item_height = menu.item_height.or(item_height);
+                    menu.item_padding_x = menu.item_padding_x.or(item_padding_x);
+                    menu.item_radius = menu.item_radius.or(item_radius);
+                    menu.line_height = menu.line_height.or(line_height);
                 });
                 if menu.read(cx).parent_menu.is_none() {
                     menu.update(cx, |menu, _| {
@@ -1848,8 +1941,8 @@ impl Render for PopupMenu {
             .child(
                 v_flex()
                     .id("items")
-                    .p_1()
-                    .gap_y_0p5()
+                    .p(self.content_padding.unwrap_or_else(|| rems(0.25).into()))
+                    .gap_y(self.item_gap.unwrap_or_else(|| rems(0.125).into()))
                     .min_w(rems(8.))
                     .when_some(self.min_width, |this, min_width| this.min_w(min_width))
                     .map(|this| match self.max_width {
