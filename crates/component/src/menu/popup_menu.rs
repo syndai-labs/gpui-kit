@@ -3,12 +3,13 @@ use crate::actions::{Cancel, Confirm, SelectDown, SelectUp};
 use crate::actions::{SelectLeft, SelectRight};
 use crate::menu::menu_item::MenuItemElement;
 use crate::scroll::ScrollableElement;
+use crate::styled::popover_shadow;
 use crate::{ActiveTheme, ElementExt, Icon, IconName, Sizable as _, h_flex, v_flex};
 use crate::{Side, Size, kbd::Kbd};
 use gpui::{
     Action, Anchor, AnyElement, App, AppContext, Bounds, Context, DismissEvent, Edges, Entity,
-    EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding,
-    ParentElement, Pixels, Rems, Render, Role, ScrollHandle, SharedString,
+    EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, KeyBinding,
+    Length, ParentElement, Pixels, Rems, Render, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, WeakEntity, Window, anchored, deferred, div,
     prelude::FluentBuilder, px, rems,
 };
@@ -361,6 +362,12 @@ pub struct PopupMenu {
     /// done, so the user's scrolling is not overridden afterwards.
     scroll_to_checked_frames: u8,
     external_link_icon: bool,
+    border_color: Option<Hsla>,
+    text_size: Option<Rems>,
+    icon_size: Option<Length>,
+    separator_color: Option<Hsla>,
+    separator_thickness: Option<Pixels>,
+    separator_inset: Option<Length>,
     scroll_handle: ScrollHandle,
     // This will update on render
     submenu_anchor: (Anchor, Pixels),
@@ -407,6 +414,12 @@ impl PopupMenu {
             scroll_to_checked_frames: SCROLL_TO_CHECKED_FRAMES,
             scroll_handle: ScrollHandle::default(),
             external_link_icon: true,
+            border_color: None,
+            text_size: None,
+            icon_size: None,
+            separator_color: None,
+            separator_thickness: None,
+            separator_inset: None,
             size: Size::default(),
             submenu_anchor: (Anchor::TopLeft, Pixels::ZERO),
             priority: gpui_base::POPUP_PRIORITY,
@@ -512,6 +525,48 @@ impl PopupMenu {
     /// at most 28.125rem (450px at the default 16px rem)
     pub fn max_h(mut self, height: impl Into<Pixels>) -> Self {
         self.max_height = Some(height.into());
+        self
+    }
+
+    /// Draw a solid border of `color` instead of the translucent edge ring.
+    /// The floating shadow is kept; only its one-pixel ring layer is removed.
+    /// Submenus inherit this edge unless they set one themselves.
+    pub fn border_color(mut self, color: impl Into<Hsla>) -> Self {
+        self.border_color = Some(color.into());
+        self
+    }
+
+    /// Set the menu's default text size. Custom element content can still
+    /// override its own text size. Submenus inherit this unless they set one.
+    pub fn text_size(mut self, size: impl Into<Rems>) -> Self {
+        self.text_size = Some(size.into());
+        self
+    }
+
+    /// Set the default size for icons that do not carry an explicit size:
+    /// leading glyphs, checks, external-link marks and submenu chevrons.
+    /// Submenus inherit this unless they set one themselves.
+    pub fn icon_size(mut self, size: impl Into<Length>) -> Self {
+        self.icon_size = Some(size.into());
+        self
+    }
+
+    /// Set separator color. Defaults to the theme border color.
+    pub fn separator_color(mut self, color: impl Into<Hsla>) -> Self {
+        self.separator_color = Some(color.into());
+        self
+    }
+
+    /// Set separator thickness. Defaults to 2px.
+    pub fn separator_thickness(mut self, thickness: impl Into<Pixels>) -> Self {
+        self.separator_thickness = Some(thickness.into());
+        self
+    }
+
+    /// Set horizontal separator inset. Positive values pull the line in from
+    /// the menu edge; negative values let it bleed into the menu padding.
+    pub fn separator_inset(mut self, inset: impl Into<Length>) -> Self {
+        self.separator_inset = Some(inset.into());
         self
     }
 
@@ -1314,6 +1369,7 @@ impl PopupMenu {
         has_icon: bool,
         checked: bool,
         icon: Option<Icon>,
+        icon_size: Option<Length>,
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
@@ -1329,7 +1385,7 @@ impl PopupMenu {
             Icon::empty()
         };
 
-        Some(item_icon(icon))
+        Some(item_icon(icon, icon_size))
     }
 
     /// Calculate the anchor corner and left offset for child submenu
@@ -1381,7 +1437,7 @@ impl PopupMenu {
         let has_left_icon = options.has_left_icon;
         let is_left_check = options.check_side.is_left() && item.is_checked();
         let right_check_icon = if options.check_side.is_right() && item.is_checked() {
-            Some(Icon::new(IconName::Check).xsmall())
+            Some(item_icon(Icon::new(IconName::Check), options.icon_size))
         } else {
             None
         };
@@ -1400,6 +1456,7 @@ impl PopupMenu {
         let this = MenuItemElement::new(ix)
             .relative()
             .text_sm()
+            .when_some(self.text_size, |this, size| this.text_size(size))
             .py_0()
             .px(INNER_PADDING)
             .rounded(radius)
@@ -1441,8 +1498,9 @@ impl PopupMenu {
                 .p_0()
                 .my_0p5()
                 .mx_neg_1()
-                .border_b(px(2.))
-                .border_color(cx.theme().border)
+                .when_some(self.separator_inset, |this, inset| this.mx(inset))
+                .border_b(self.separator_thickness.unwrap_or(px(2.)))
+                .border_color(self.separator_color.unwrap_or(cx.theme().border))
                 .disabled(true),
             PopupMenuItem::Label(label) => this.disabled(true).cursor_default().child(
                 h_flex()
@@ -1450,7 +1508,14 @@ impl PopupMenu {
                     .cursor_default()
                     .items_center()
                     .gap_x_1()
-                    .children(Self::render_icon(has_left_icon, false, None, window, cx))
+                    .children(Self::render_icon(
+                        has_left_icon,
+                        false,
+                        None,
+                        options.icon_size,
+                        window,
+                        cx,
+                    ))
                     .child(div().flex_1().child(label.clone())),
             ),
             PopupMenuItem::ElementItem {
@@ -1476,6 +1541,7 @@ impl PopupMenu {
                             has_left_icon,
                             is_left_check,
                             icon.clone(),
+                            options.icon_size,
                             window,
                             cx,
                         ))
@@ -1513,6 +1579,7 @@ impl PopupMenu {
                     has_left_icon,
                     is_left_check,
                     icon,
+                    options.icon_size,
                     window,
                     cx,
                 ))
@@ -1554,10 +1621,12 @@ impl PopupMenu {
                                             .child(label.clone()),
                                     )
                                     .child(
-                                        Icon::new(IconName::ExternalLink)
-                                            .xsmall()
-                                            .flex_shrink_0()
-                                            .text_color(cx.theme().muted_foreground),
+                                        item_icon(
+                                            Icon::new(IconName::ExternalLink),
+                                            options.icon_size,
+                                        )
+                                        .flex_shrink_0()
+                                        .text_color(cx.theme().muted_foreground),
                                     ),
                             )
                         })
@@ -1589,6 +1658,7 @@ impl PopupMenu {
                             has_left_icon,
                             false,
                             icon.clone(),
+                            options.icon_size,
                             window,
                             cx,
                         ))
@@ -1601,12 +1671,14 @@ impl PopupMenu {
                                 .justify_between()
                                 .child(label.clone())
                                 .child(
-                                    Icon::new(if LayoutDirection::global(cx).is_rtl() {
-                                        IconName::ChevronLeft
-                                    } else {
-                                        IconName::ChevronRight
-                                    })
-                                    .xsmall()
+                                    item_icon(
+                                        Icon::new(if LayoutDirection::global(cx).is_rtl() {
+                                            IconName::ChevronLeft
+                                        } else {
+                                            IconName::ChevronRight
+                                        }),
+                                        options.icon_size,
+                                    )
                                     .text_color(cx.theme().muted_foreground),
                                 ),
                         ),
@@ -1639,6 +1711,12 @@ impl PopupMenu {
 }
 
 impl FluentBuilder for PopupMenu {}
+impl crate::Sizable for PopupMenu {
+    fn with_size(mut self, size: impl Into<Size>) -> Self {
+        self.size = size.into();
+        self
+    }
+}
 impl EventEmitter<DismissEvent> for PopupMenu {}
 impl Focusable for PopupMenu {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -1651,6 +1729,7 @@ struct RenderOptions {
     has_left_icon: bool,
     check_side: Side,
     radius: Pixels,
+    icon_size: Option<Length>,
 }
 
 fn danger_text_color(danger: bool, disabled: bool, theme: &crate::Theme) -> Option<gpui::Hsla> {
@@ -1677,6 +1756,29 @@ impl Render for PopupMenu {
         let parent_priority = self.priority;
         for item in &self.menu_items {
             if let PopupMenuItem::Submenu { label, menu, .. } = item {
+                let (
+                    border_color,
+                    text_size,
+                    icon_size,
+                    separator_color,
+                    separator_thickness,
+                    separator_inset,
+                ) = (
+                    self.border_color,
+                    self.text_size,
+                    self.icon_size,
+                    self.separator_color,
+                    self.separator_thickness,
+                    self.separator_inset,
+                );
+                menu.update(cx, |menu, _| {
+                    menu.border_color = menu.border_color.or(border_color);
+                    menu.text_size = menu.text_size.or(text_size);
+                    menu.icon_size = menu.icon_size.or(icon_size);
+                    menu.separator_color = menu.separator_color.or(separator_color);
+                    menu.separator_thickness = menu.separator_thickness.or(separator_thickness);
+                    menu.separator_inset = menu.separator_inset.or(separator_inset);
+                });
                 if menu.read(cx).parent_menu.is_none() {
                     menu.update(cx, |menu, _| {
                         menu.parent_menu = Some(parent.clone());
@@ -1715,6 +1817,7 @@ impl Render for PopupMenu {
             has_left_icon,
             check_side: self.check_side,
             radius: cx.theme().radius.min(px(8.)),
+            icon_size: self.icon_size,
         };
 
         v_flex()
@@ -1734,6 +1837,11 @@ impl Render for PopupMenu {
             .on_action(cx.listener(Self::dismiss))
             .on_mouse_down_out(cx.listener(Self::on_mouse_down_out))
             .popover_style(cx)
+            .when_some(self.border_color, |this, color| {
+                this.border_1()
+                    .border_color(color)
+                    .shadow(popover_shadow(gpui::transparent_black(), 1.))
+            })
             .text_color(cx.theme().popover_foreground)
             .relative()
             .occlude()
@@ -1797,8 +1905,14 @@ impl Render for PopupMenu {
 }
 
 /// An item's icon at the size it was given, or the menu's small one.
-fn item_icon(icon: Icon) -> Icon {
-    if icon.has_size() { icon } else { icon.xsmall() }
+fn item_icon(icon: Icon, default_size: Option<Length>) -> Icon {
+    if icon.has_size() {
+        icon
+    } else if let Some(size) = default_size {
+        icon.size(size)
+    } else {
+        icon.xsmall()
+    }
 }
 
 #[cfg(test)]
@@ -1808,13 +1922,19 @@ mod tests {
     #[test]
     fn an_item_icon_keeps_the_size_it_was_given() {
         let given = Icon::new(IconName::Search).with_size(Size::Medium);
-        assert!(item_icon(given.clone()).same_layout(&given));
+        assert!(item_icon(given.clone(), None).same_layout(&given));
 
         let styled = Icon::new(IconName::Search).size_5();
-        assert!(item_icon(styled.clone()).same_layout(&styled));
+        assert!(item_icon(styled.clone(), None).same_layout(&styled));
 
         let unsized_icon = Icon::new(IconName::Search);
-        assert!(item_icon(unsized_icon).same_layout(&Icon::new(IconName::Search).xsmall()));
+        assert!(item_icon(unsized_icon, None).same_layout(&Icon::new(IconName::Search).xsmall()));
+
+        let menu_default: Length = rems(0.8125).into();
+        assert!(
+            item_icon(Icon::new(IconName::Search), Some(menu_default))
+                .same_layout(&Icon::new(IconName::Search).size(menu_default))
+        );
     }
 
     #[gpui::test]
