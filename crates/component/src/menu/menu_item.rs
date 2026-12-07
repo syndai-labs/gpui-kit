@@ -1,6 +1,6 @@
 use crate::{ActiveTheme, Disableable, StyledExt, h_flex};
 use gpui::{
-    AnyElement, App, Background, ClickEvent, ElementId, InteractiveElement, IntoElement,
+    AnyElement, App, Background, ClickEvent, ElementId, Hsla, InteractiveElement, IntoElement,
     MouseButton, ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
     StyleRefinement, Styled, Window, accesskit::Toggled, prelude::FluentBuilder as _,
 };
@@ -19,6 +19,7 @@ pub(crate) struct MenuItemElement {
     disabled: bool,
     danger: bool,
     selected: bool,
+    highlight: Option<Hsla>,
     checked: Option<bool>,
     on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
     on_hover: Option<Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>>,
@@ -38,6 +39,7 @@ impl MenuItemElement {
             disabled: false,
             danger: false,
             selected: false,
+            highlight: None,
             checked: None,
             on_click: None,
             on_hover: None,
@@ -48,6 +50,12 @@ impl MenuItemElement {
     /// Set ListItem as the selected item style.
     pub(crate) fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// Fill the hovered or selected item with `color` instead of the theme accent.
+    pub(crate) fn highlight(mut self, color: Option<Hsla>) -> Self {
+        self.highlight = color;
         self
     }
 
@@ -163,7 +171,9 @@ impl RenderOnce for MenuItemElement {
                     (cx.theme().danger.opacity(0.12).into(), cx.theme().danger)
                 } else {
                     (
-                        cx.theme().tokens.accent.into(),
+                        self.highlight
+                            .map(Into::into)
+                            .unwrap_or_else(|| cx.theme().tokens.accent.into()),
                         cx.theme().accent_foreground,
                     )
                 };

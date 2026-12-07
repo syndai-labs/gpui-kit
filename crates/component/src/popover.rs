@@ -113,6 +113,7 @@ pub struct Popover {
     style: StyleRefinement,
     anchor: Anchor,
     offset: Option<Pixels>,
+    flip: bool,
     boundary: Option<Bounds<Pixels>>,
     arrow: bool,
     default_open: bool,
@@ -143,6 +144,7 @@ impl Popover {
             style: StyleRefinement::default(),
             anchor: Anchor::TopLeft,
             offset: None,
+            flip: false,
             boundary: None,
             arrow: false,
             trigger: None,
@@ -173,6 +175,13 @@ impl Popover {
     /// Preserves the anchor and does not enable automatic flipping.
     pub fn offset(mut self, offset: impl Into<Pixels>) -> Self {
         self.offset = Some(offset.into());
+        self
+    }
+
+    /// Open on the trigger's other side when the anchor's side has no room,
+    /// instead of clamping over the trigger. Off by default.
+    pub fn flip(mut self, flip: bool) -> Self {
+        self.flip = flip;
         self
     }
 
@@ -358,6 +367,7 @@ impl RenderOnce for Popover {
         BasePopover::new(self.id)
             .anchor(self.anchor)
             .offset(offset)
+            .flip(self.flip)
             .when_some(self.boundary, |this, boundary| this.boundary(boundary))
             .on_position(move |position, trigger| resolved.set(Some((position, trigger))))
             .mouse_button(self.mouse_button)
