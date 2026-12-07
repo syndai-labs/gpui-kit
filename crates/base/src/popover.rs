@@ -240,6 +240,7 @@ pub struct Popover {
     style: StyleRefinement,
     anchor: Anchor,
     offset: gpui::Pixels,
+    flip: bool,
     boundary: Option<gpui::Bounds<gpui::Pixels>>,
     on_position: Option<Box<dyn Fn(ResolvedPosition, gpui::Bounds<gpui::Pixels>)>>,
     default_open: bool,
@@ -259,6 +260,7 @@ impl Popover {
             style: StyleRefinement::default(),
             anchor: Anchor::TopLeft,
             offset: gpui::px(0.),
+            flip: false,
             boundary: None,
             on_position: None,
             default_open: false,
@@ -280,6 +282,13 @@ impl Popover {
     /// Gap from the trigger along the anchor's outward direction, zero by default.
     pub fn offset(mut self, offset: gpui::Pixels) -> Self {
         self.offset = offset;
+        self
+    }
+
+    /// Open on the trigger's other side when the anchor's side has no room.
+    /// See [`crate::Popup::flip`].
+    pub fn flip(mut self, flip: bool) -> Self {
+        self.flip = flip;
         self
     }
 
@@ -396,6 +405,7 @@ impl RenderOnce for Popover {
             .refine_style(&self.style)
             .anchor(self.anchor)
             .offset(self.offset)
+            .flip(self.flip)
             .when_some(self.boundary, |this, boundary| this.boundary(boundary))
             .when_some(self.on_position, |this, callback| {
                 this.on_position(callback)
