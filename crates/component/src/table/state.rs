@@ -397,6 +397,9 @@ pub struct TableState<D: TableDelegate> {
     pub(super) options: TableOptions,
     /// The bounds of the table container.
     bounds: Bounds<Pixels>,
+    /// The window's width when the header was last rendered: the widest the table can be this
+    /// frame, while `bounds` is still last frame's.
+    window_width: Pixels,
     /// The bounds of the left fixed head cols.
     fixed_head_cols_bounds: Bounds<Pixels>,
     /// The bounds of the right fixed head cols.
@@ -527,6 +530,7 @@ where
             fitted_col: None,
             col_drag_gap: None,
             bounds: Bounds::default(),
+            window_width: px(0.),
             fixed_head_cols_bounds: Bounds::default(),
             fixed_right_head_cols_bounds: Bounds::default(),
             visible_range: TableVisibleRange::default(),
@@ -2454,7 +2458,11 @@ where
 
         let fixed_width =
             self.fixed_head_cols_bounds.size.width + self.fixed_right_head_cols_bounds.size.width;
-        let available_width = (self.bounds.size.width - fixed_width).max(px(0.));
+        // `bounds` is last frame's. A table that widens by more than the overdraw in one step
+        // (a side panel folding away as the window narrows) would draw its header short of its
+        // new width for a frame; it can be no wider than the window, so cover that too.
+        let width = self.bounds.size.width.max(self.window_width);
+        let available_width = (width - fixed_width).max(px(0.));
         // The scroll handle offset is negative when scrolled right; negate it
         // to obtain a positive distance from the left edge of the scroll area.
         let scroll_x = (-self.horizontal_scroll_handle.offset().x).max(px(0.));
@@ -2516,6 +2524,7 @@ where
         let total_cols = self.col_groups.len();
         let left_columns_count = scrollable_cols.start;
         let right_columns_start = scrollable_cols.end;
+        self.window_width = window.viewport_size().width;
         let (visible_col_range, left_spacer) =
             self.calculate_visible_leaf_col_range(scrollable_cols.clone());
 
@@ -2801,11 +2810,13 @@ where
         cx: &mut Context<Self>,
     ) -> VisibleBodyCols {
         let head_width = self.horizontal_scroll_handle.bounds().size.width;
+        let fixed_width =
+            self.fixed_head_cols_bounds.size.width + self.fixed_right_head_cols_bounds.size.width;
         let viewport_width = if head_width > px(0.) {
-            head_width
+            // Last frame's, as the header's range is: a table that widened past it in one step
+            // is no wider than the window ([`Self::calculate_visible_leaf_col_range`]).
+            head_width.max(window.viewport_size().width - fixed_width)
         } else {
-            let fixed_width = self.fixed_head_cols_bounds.size.width
-                + self.fixed_right_head_cols_bounds.size.width;
             (self.bounds.size.width - fixed_width).max(px(0.))
         };
 
