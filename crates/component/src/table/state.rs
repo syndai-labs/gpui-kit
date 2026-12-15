@@ -397,6 +397,14 @@ pub struct TableState<D: TableDelegate> {
     pub(super) options: TableOptions,
     /// The bounds of the table container.
     bounds: Bounds<Pixels>,
+    /// The window's width when `bounds` was laid out.
+    layout_window_width: Pixels,
+    /// The least width the visible columns are picked for on the frame being drawn: the
+    /// window's width on a frame whose window changed size since the last layout, else zero.
+    /// The columns are picked before this frame's layout, from the last one's `bounds`, and a
+    /// resize can widen the table by more than the overdraw at once (a sidebar beside it
+    /// folding as the window narrows); the table is never wider than its window.
+    resize_cull_width: Pixels,
     /// The bounds of the left fixed head cols.
     fixed_head_cols_bounds: Bounds<Pixels>,
     /// The bounds of the right fixed head cols.
@@ -527,6 +535,8 @@ where
             fitted_col: None,
             col_drag_gap: None,
             bounds: Bounds::default(),
+            layout_window_width: px(0.),
+            resize_cull_width: px(0.),
             fixed_head_cols_bounds: Bounds::default(),
             fixed_right_head_cols_bounds: Bounds::default(),
             visible_range: TableVisibleRange::default(),
@@ -2529,7 +2539,8 @@ where
 
         let fixed_width =
             self.fixed_head_cols_bounds.size.width + self.fixed_right_head_cols_bounds.size.width;
-        let available_width = (self.bounds.size.width - fixed_width).max(px(0.));
+        let available_width =
+            (self.bounds.size.width.max(self.resize_cull_width) - fixed_width).max(px(0.));
         // The scroll handle offset is negative when scrolled right; negate it
         // to obtain a positive distance from the left edge of the scroll area.
         let scroll_x = (-self.horizontal_scroll_handle.offset().x).max(px(0.));
@@ -2962,11 +2973,16 @@ where
         }
 
         let scroll_x = (-offset.x).max(px(0.));
+        // On a resized frame, pick the columns for the window's width too (only to pick them:
+        // the scroll is clamped to the viewport above).
+        let fixed_width =
+            self.fixed_head_cols_bounds.size.width + self.fixed_right_head_cols_bounds.size.width;
+        let cull_width = viewport_width.max((self.resize_cull_width - fixed_width).max(px(0.)));
         let visible_rel_range = visible_scrollable_col_range(
             &self.col_origins,
             scrollable_cols.clone(),
             scroll_x,
-            viewport_width,
+            cull_width,
         );
 
         self.update_visible_range_if_need(
@@ -3384,6 +3400,13 @@ where
 {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.measure(window, cx);
+        let window_width = window.viewport_size().width;
+        self.resize_cull_width =
+            if self.layout_window_width > px(0.) && window_width != self.layout_window_width {
+                window_width
+            } else {
+                px(0.)
+            };
 
         let columns_count = self.delegate.columns_count(cx);
         let scrollable_cols = self.scrollable_cols();
@@ -3631,9 +3654,11 @@ where
             })
             .on_prepaint({
                 let state = cx.entity();
-                move |bounds, _, cx| {
+                move |bounds, window, cx| {
+                    let window_width = window.viewport_size().width;
                     state.update(cx, |state, cx| {
                         state.bounds = bounds;
+                        state.layout_window_width = window_width;
                         let pending =
                             state.pending_scroll_to_row.is_some() && bounds.size.height > px(0.);
                         if pending
