@@ -295,6 +295,10 @@ impl<D: TableDelegate> Element for TableRowCells<D> {
     }
 }
 
+/// The fewest scrollable columns whose header cells are culled to the visible
+/// range: below it every header cell is drawn, whatever the viewport.
+const HEADER_CULL_MIN_COLS: usize = 64;
+
 /// Compute the visible column range within `0..scrollable_cols.len()` for
 /// `scroll_x..(scroll_x + viewport_width)`, matching `VirtualList::visible_range`
 /// semantics (binary search on column end offsets with one column of trailing overdraw).
@@ -2451,6 +2455,13 @@ where
         if self.bounds.size.width == px(0.) {
             return (scrollable_cols, px(0.));
         }
+        // `self.bounds` is the last frame's, so a table that grows by more than
+        // the overdraw below in one frame (a sidebar folding while the window is
+        // resized) would draw its far-right header cells a frame late. Culling
+        // pays only for wide tables; one with few columns draws them all.
+        if scrollable_cols.len() < HEADER_CULL_MIN_COLS {
+            return (scrollable_cols, px(0.));
+        }
 
         let fixed_width =
             self.fixed_head_cols_bounds.size.width + self.fixed_right_head_cols_bounds.size.width;
@@ -4125,6 +4136,24 @@ mod tests {
                 assert_eq!(
                     widths(table),
                     [px(80.), px(20.), px(20.), px(20.), px(20.), px(100.)]
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_table_with_few_columns_draws_every_header_cell(cx: &mut TestAppContext) {
+        cx.skip_drawing();
+        let window = cx.add_window(|window, cx| TableState::new(WidthsDelegate, window, cx));
+        window
+            .update(cx, |table, _, _| {
+                // Last frame's bounds far narrower than the columns: a frame that
+                // grows the table must still draw the far-right header cells.
+                table.bounds.size.width = px(100.);
+                let all = 0..table.col_groups.len();
+                assert_eq!(
+                    table.calculate_visible_leaf_col_range(all.clone()),
+                    (all, px(0.))
                 );
             })
             .unwrap();
